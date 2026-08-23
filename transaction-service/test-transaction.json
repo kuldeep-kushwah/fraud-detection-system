@@ -1,0 +1,9 @@
+{
+  "transactionId": "txn-1001",
+  "userId": "user-42",
+  "amount": 2500.00,
+  "currency": "USD",
+  "merchantId": "merchant-77",
+  "location": "Mumbai, IN",
+  "timestamp": "2026-08-23T10:15:30Z"
+}
