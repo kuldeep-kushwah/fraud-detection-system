@@ -1,22 +1,34 @@
 package com.kuldeep.frauddetection.frauddetectionservice.consumer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.kuldeep.frauddetection.frauddetectionservice.dto.FraudDecision;
+import com.kuldeep.frauddetection.frauddetectionservice.dto.FraudResult;
 import com.kuldeep.frauddetection.frauddetectionservice.dto.TransactionEvent;
 import com.kuldeep.frauddetection.frauddetectionservice.service.AiAnomalyScoringService;
+import com.kuldeep.frauddetection.frauddetectionservice.service.RuleEngineService;
 import com.kuldeep.frauddetection.frauddetectionservice.service.VelocityCheckService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+
+import java.time.Instant;
 
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class TransactionEventListener {
 
+    private static final String FRAUD_RESULTS_TOPIC = "fraud-results";
+    private static final int HIGH_AI_SCORE_THRESHOLD = 70;
+    private static final int CRITICAL_AI_SCORE_THRESHOLD = 90;
+
     private final ObjectMapper objectMapper;
     private final VelocityCheckService velocityCheckService;
     private final AiAnomalyScoringService aiAnomalyScoringService;
+    private final RuleEngineService ruleEngineService;
+    private final KafkaTemplate<String, FraudResult> kafkaTemplate;
 
     @KafkaListener(topics = "transaction-events", groupId = "fraud-detection-group")
     public void consume(String message) throws Exception {
@@ -28,20 +40,40 @@ public class TransactionEventListener {
         boolean velocityBreach = velocityCheckService.isVelocityBreach(event.getUserId());
 
         int anomalyScore = aiAnomalyScoringService.getAnomalyScore(
-                event.getUserId(),
-                event.getAmount().toString(),
-                event.getCurrency(),
-                event.getMerchantId(),
-                event.getLocation());
+                event.getUserId(), event.getAmount().toString(), event.getCurrency(),
+                event.getMerchantId(), event.getLocation());
 
-        log.info("Transaction {} -> velocityBreach={}, aiAnomalyScore={}",
-                event.getTransactionId(), velocityBreach, anomalyScore);
+        boolean highAmount = ruleEngineService.isHighAmount(event.getAmount());
+        boolean locationMismatch = ruleEngineService.isLocationMismatch(event.getUserId(), event.getLocation());
 
-        if (velocityBreach) {
-            log.warn(">>> VELOCITY BREACH for userId={} - transaction {} FLAGGED", event.getUserId(), event.getTransactionId());
+        FraudDecision decision = decide(velocityBreach, anomalyScore, highAmount, locationMismatch);
+
+        log.info("Transaction {} -> velocityBreach={}, aiScore={}, highAmount={}, locationMismatch={}, DECISION={}",
+                event.getTransactionId(), velocityBreach, anomalyScore, highAmount, locationMismatch, decision);
+
+        FraudResult result = FraudResult.builder()
+                .transactionId(event.getTransactionId())
+                .userId(event.getUserId())
+                .amount(event.getAmount())
+                .decision(decision)
+                .velocityBreach(velocityBreach)
+                .aiAnomalyScore(anomalyScore)
+                .locationMismatch(locationMismatch)
+                .highAmount(highAmount)
+                .scoredAt(Instant.now())
+                .build();
+
+        kafkaTemplate.send(FRAUD_RESULTS_TOPIC, event.getTransactionId(), result);
+        log.info("Published fraud result for transaction {} to topic {}", event.getTransactionId(), FRAUD_RESULTS_TOPIC);
+    }
+
+    private FraudDecision decide(boolean velocityBreach, int anomalyScore, boolean highAmount, boolean locationMismatch) {
+        if (velocityBreach || anomalyScore >= CRITICAL_AI_SCORE_THRESHOLD) {
+            return FraudDecision.BLOCK;
         }
-        if (anomalyScore >= 70) {
-            log.warn(">>> HIGH AI ANOMALY SCORE ({}) for transaction {} FLAGGED", anomalyScore, event.getTransactionId());
+        if (anomalyScore >= HIGH_AI_SCORE_THRESHOLD || highAmount || locationMismatch) {
+            return FraudDecision.FLAG;
         }
+        return FraudDecision.APPROVE;
     }
 }
