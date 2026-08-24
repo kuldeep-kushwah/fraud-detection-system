@@ -25,3 +25,7 @@ management:
 logging:
   level:
     com.kuldeep.frauddetection: INFO
+
+jwt:
+  secret: ${JWT_SECRET}
+  expiration-ms: 3600000
