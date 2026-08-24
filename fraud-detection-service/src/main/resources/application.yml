@@ -4,6 +4,14 @@ server:
 spring:
   application:
     name: fraud-detection-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/frauddb
+    username: frauduser
+    password: fraudpass
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
   data:
     redis:
       host: localhost

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kuldeep.frauddetection.frauddetectionservice.dto.FraudDecision;
 import com.kuldeep.frauddetection.frauddetectionservice.dto.FraudResult;
 import com.kuldeep.frauddetection.frauddetectionservice.dto.TransactionEvent;
+import com.kuldeep.frauddetection.frauddetectionservice.entity.FraudResultEntity;
+import com.kuldeep.frauddetection.frauddetectionservice.repository.FraudResultRepository;
 import com.kuldeep.frauddetection.frauddetectionservice.service.AiAnomalyScoringService;
 import com.kuldeep.frauddetection.frauddetectionservice.service.RuleEngineService;
 import com.kuldeep.frauddetection.frauddetectionservice.service.VelocityCheckService;
@@ -29,6 +31,7 @@ public class TransactionEventListener {
     private final AiAnomalyScoringService aiAnomalyScoringService;
     private final RuleEngineService ruleEngineService;
     private final KafkaTemplate<String, FraudResult> kafkaTemplate;
+    private final FraudResultRepository fraudResultRepository;
 
     @KafkaListener(topics = "transaction-events", groupId = "fraud-detection-group")
     public void consume(String message) throws Exception {
@@ -51,6 +54,8 @@ public class TransactionEventListener {
         log.info("Transaction {} -> velocityBreach={}, aiScore={}, highAmount={}, locationMismatch={}, DECISION={}",
                 event.getTransactionId(), velocityBreach, anomalyScore, highAmount, locationMismatch, decision);
 
+        Instant scoredAt = Instant.now();
+
         FraudResult result = FraudResult.builder()
                 .transactionId(event.getTransactionId())
                 .userId(event.getUserId())
@@ -60,11 +65,24 @@ public class TransactionEventListener {
                 .aiAnomalyScore(anomalyScore)
                 .locationMismatch(locationMismatch)
                 .highAmount(highAmount)
-                .scoredAt(Instant.now())
+                .scoredAt(scoredAt)
                 .build();
 
+        FraudResultEntity entity = new FraudResultEntity();
+        entity.setTransactionId(result.getTransactionId());
+        entity.setUserId(result.getUserId());
+        entity.setAmount(result.getAmount());
+        entity.setDecision(result.getDecision());
+        entity.setVelocityBreach(result.isVelocityBreach());
+        entity.setAiAnomalyScore(result.getAiAnomalyScore());
+        entity.setLocationMismatch(result.isLocationMismatch());
+        entity.setHighAmount(result.isHighAmount());
+        entity.setScoredAt(result.getScoredAt());
+        fraudResultRepository.save(entity);
+
         kafkaTemplate.send(FRAUD_RESULTS_TOPIC, event.getTransactionId(), result);
-        log.info("Published fraud result for transaction {} to topic {}", event.getTransactionId(), FRAUD_RESULTS_TOPIC);
+        log.info("Saved fraud result for transaction {} to database and published to topic {}",
+                event.getTransactionId(), FRAUD_RESULTS_TOPIC);
     }
 
     private FraudDecision decide(boolean velocityBreach, int anomalyScore, boolean highAmount, boolean locationMismatch) {

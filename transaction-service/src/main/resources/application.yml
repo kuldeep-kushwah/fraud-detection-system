@@ -4,6 +4,14 @@ server:
 spring:
   application:
     name: transaction-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/frauddb
+    username: frauduser
+    password: fraudpass
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
   kafka:
     bootstrap-servers: localhost:9092
     producer:
