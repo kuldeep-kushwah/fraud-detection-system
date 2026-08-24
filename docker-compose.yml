@@ -1,6 +1,66 @@
 ﻿version: '3.8'
 
 services:
+  transaction-service:
+    build:
+      context: ./transaction-service
+    container_name: fraud-transaction-service
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/frauddb
+      SPRING_DATASOURCE_USERNAME: frauduser
+      SPRING_DATASOURCE_PASSWORD: fraudpass
+    depends_on:
+      - kafka
+      - postgres
+
+
+  fraud-detection-service:
+    build:
+      context: ./fraud-detection-service
+    container_name: fraud-detection-service
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/frauddb
+      SPRING_DATASOURCE_USERNAME: frauduser
+      SPRING_DATASOURCE_PASSWORD: fraudpass
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+    depends_on:
+      - kafka
+      - redis
+      - postgres
+
+  notification-service:
+    build:
+      context: ./notification-service
+    container_name: fraud-notification-service
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      GMAIL_USERNAME: ${GMAIL_USERNAME}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD}
+    depends_on:
+      - kafka
+
+  admin-service:
+    build:
+      context: ./admin-service
+    container_name: fraud-admin-service
+    ports:
+      - "8084:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/frauddb
+      SPRING_DATASOURCE_USERNAME: frauduser
+      SPRING_DATASOURCE_PASSWORD: fraudpass
+    depends_on:
+      - postgres
+      
   kafka:
     image: confluentinc/cp-kafka:7.6.0
     container_name: fraud-kafka
